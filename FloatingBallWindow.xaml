@@ -3,8 +3,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="浮签入口"
         Icon="Assets/floatnote.ico"
-        Width="54"
-        Height="54"
+        Width="84"
+        Height="120"
         WindowStyle="None"
         ResizeMode="NoResize"
         ShowInTaskbar="False"
@@ -12,14 +12,17 @@
         Topmost="True"
         AllowsTransparency="True"
         Background="Transparent">
-    <Grid x:Name="Root">
+    <Grid x:Name="Root" Background="{x:Null}">
         <Border x:Name="Shell"
-                Width="54"
-                Height="54"
-                CornerRadius="27"
+                Width="52"
+                Height="52"
+                HorizontalAlignment="Left"
+                VerticalAlignment="Top"
+                CornerRadius="26"
                 Background="{DynamicResource AccentBrush}"
-                BorderBrush="{DynamicResource BorderBrush}"
+                BorderBrush="#45FFFFFF"
                 BorderThickness="1"
+                Cursor="Hand"
                 RenderTransformOrigin="0.5,0.5"
                 MouseLeftButtonDown="Shell_MouseLeftButtonDown"
                 MouseMove="Shell_MouseMove"
@@ -28,30 +31,74 @@
                 MouseLeave="Shell_MouseLeave"
                 MouseRightButtonUp="Shell_MouseRightButtonUp">
             <Border.RenderTransform>
-                <ScaleTransform x:Name="ShellScale" ScaleX="1" ScaleY="1" />
+                <TransformGroup>
+                    <ScaleTransform x:Name="ShellScale" ScaleX="1" ScaleY="1" />
+                    <TranslateTransform x:Name="ShellTranslate" X="16" Y="34" />
+                </TransformGroup>
             </Border.RenderTransform>
             <Border.Effect>
                 <DropShadowEffect x:Name="ShellShadow"
-                                  BlurRadius="16"
-                                  ShadowDepth="3"
+                                  BlurRadius="14"
+                                  ShadowDepth="2"
                                   Opacity="0.24"
                                   Color="#FF000000" />
             </Border.Effect>
-            <Grid ClipToBounds="True">
-                <Ellipse Width="22"
-                         Height="22"
-                         HorizontalAlignment="Left"
-                         VerticalAlignment="Top"
-                         Margin="8,7,0,0"
-                         Fill="#38FFFFFF"
-                         IsHitTestVisible="False" />
-                <Ellipse Width="46"
-                         Height="46"
-                         HorizontalAlignment="Center"
-                         VerticalAlignment="Center"
-                         Stroke="#28FFFFFF"
-                         StrokeThickness="1.5"
-                         IsHitTestVisible="False" />
+
+            <Grid IsHitTestVisible="False">
+                <!-- Gloss layer conforming to the morphing CornerRadius -->
+                <Border CornerRadius="{Binding CornerRadius, ElementName=Shell}">
+                    <Border.Background>
+                        <LinearGradientBrush StartPoint="0.15,0" EndPoint="0.85,1">
+                            <GradientStop Color="#40FFFFFF" Offset="0" />
+                            <GradientStop Color="#0CFFFFFF" Offset="0.48" />
+                            <GradientStop Color="#1C000000" Offset="1" />
+                        </LinearGradientBrush>
+                    </Border.Background>
+                </Border>
+
+                <!-- Floating circular ball visual -->
+                <Grid x:Name="BallVisual" Opacity="1" RenderTransformOrigin="0.5,0.5">
+                    <Grid.RenderTransform>
+                        <ScaleTransform x:Name="BallVisualScale" ScaleX="1" ScaleY="1" />
+                    </Grid.RenderTransform>
+                    <Ellipse Width="22"
+                             Height="13"
+                             HorizontalAlignment="Left"
+                             VerticalAlignment="Top"
+                             Margin="8,6,0,0"
+                             RenderTransformOrigin="0.5,0.5">
+                        <Ellipse.RenderTransform>
+                            <RotateTransform Angle="-22" />
+                        </Ellipse.RenderTransform>
+                        <Ellipse.Fill>
+                            <RadialGradientBrush>
+                                <GradientStop Color="#5CFFFFFF" Offset="0" />
+                                <GradientStop Color="#00FFFFFF" Offset="1" />
+                            </RadialGradientBrush>
+                        </Ellipse.Fill>
+                    </Ellipse>
+                    <Ellipse Width="38"
+                             Height="38"
+                             HorizontalAlignment="Center"
+                             VerticalAlignment="Center"
+                             Stroke="#36FFFFFF"
+                             StrokeThickness="1.2" />
+                    <Ellipse Width="8"
+                             Height="8"
+                             HorizontalAlignment="Center"
+                             VerticalAlignment="Center"
+                             Fill="#CCFFFFFF" />
+                </Grid>
+
+                <!-- Docked edge pill visual -->
+                <Grid x:Name="TabVisual" Opacity="0">
+                    <Border Width="3"
+                            Height="28"
+                            CornerRadius="1.5"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Background="#B8FFFFFF" />
+                </Grid>
             </Grid>
         </Border>
     </Grid>

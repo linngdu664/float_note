@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:avalonedit="http://icsharpcode.net/sharpdevelop/avalonedit"
         mc:Ignorable="d"
         Title="浮签"
         Icon="Assets/floatnote.ico"
@@ -15,6 +16,39 @@
         ShowInTaskbar="False"
         Topmost="True"
         Background="{DynamicResource WindowBackgroundBrush}">
+    <Window.Resources>
+        <DataTemplate x:Key="TodoExpandedDetailTemplate">
+            <Grid Margin="24,10,0,0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="6" />
+                    <RowDefinition Height="Auto" MinHeight="150" />
+                    <RowDefinition Height="8" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <TextBox Text="{Binding Title, UpdateSourceTrigger=PropertyChanged}"
+                         FontWeight="SemiBold" />
+
+                <TextBox Grid.Row="2"
+                         Text="{Binding Content, UpdateSourceTrigger=PropertyChanged, Delay=200}"
+                         AcceptsReturn="True"
+                         TextWrapping="Wrap"
+                         MinHeight="150"
+                         VerticalScrollBarVisibility="Auto" />
+
+                <StackPanel Grid.Row="4" Orientation="Vertical">
+                    <TextBlock Text="{Binding CreatedAt, StringFormat=创建时间：{0:yyyy-MM-dd HH:mm}}"
+                               FontSize="11"
+                               Foreground="{DynamicResource MutedTextBrush}" />
+                    <TextBlock Text="{Binding CompletedAt, StringFormat=完成时间：{0:yyyy-MM-dd HH:mm}}"
+                               FontSize="11"
+                               Foreground="{DynamicResource MutedTextBrush}"
+                               Visibility="{Binding IsCompleted, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                </StackPanel>
+            </Grid>
+        </DataTemplate>
+    </Window.Resources>
     <Border x:Name="MainChrome"
             BorderBrush="{DynamicResource BorderBrush}"
             BorderThickness="1"
@@ -97,32 +131,112 @@
                     <RowDefinition x:Name="TodoRow" Height="1.65*" />
                 </Grid.RowDefinitions>
 
-                <Grid x:Name="NoteHost" Grid.Row="0">
-                    <TextBox Text="{Binding NoteText, UpdateSourceTrigger=PropertyChanged}"
-                             AcceptsReturn="True"
-                             TextWrapping="Wrap"
-                             VerticalScrollBarVisibility="Auto"
-                             FontSize="14"
-                             Padding="8,8,8,42"
-                             SpellCheck.IsEnabled="True" />
+                <Border x:Name="NoteHost"
+                        Grid.Row="0"
+                        CornerRadius="8"
+                        BorderThickness="1"
+                        Background="{DynamicResource InputBackgroundBrush}"
+                        SnapsToDevicePixels="True">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+                            <Style.Triggers>
+                                <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
 
-                    <StackPanel Orientation="Horizontal"
-                                HorizontalAlignment="Right"
-                                VerticalAlignment="Bottom"
-                                Margin="0,0,10,10">
-                        <Button Content="反转义"
-                                MinHeight="26"
-                                Padding="8,0"
-                                Margin="0,0,6,0"
-                                ToolTip="字符串反转义：把 \n、\t 等文本转换为真实换行和制表符"
-                                Command="{Binding UnescapeNoteTextCommand}" />
-                        <Button Content="JSON"
-                                MinHeight="26"
-                                Padding="8,0"
-                                ToolTip="JSON 格式化：解析后添加换行和缩进"
-                                Command="{Binding FormatNoteJsonCommand}" />
-                    </StackPanel>
-                </Grid>
+                        <avalonedit:TextEditor x:Name="NoteEditor"
+                                               Grid.Row="0"
+                                               FontSize="14"
+                                               Background="Transparent"
+                                               Foreground="{DynamicResource TextBrush}"
+                                               BorderThickness="0"
+                                               Padding="8,8,8,6"
+                                               WordWrap="{Binding IsNoteWordWrap}"
+                                               ShowLineNumbers="False"
+                                               VerticalScrollBarVisibility="Auto"
+                                               HorizontalScrollBarVisibility="Auto"
+                                               TextChanged="NoteEditor_TextChanged"
+                                               LostKeyboardFocus="NoteEditor_LostKeyboardFocus">
+                            <avalonedit:TextEditor.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="撤销" Command="ApplicationCommands.Undo" />
+                                    <MenuItem Header="重做" Command="ApplicationCommands.Redo" />
+                                    <Separator />
+                                    <MenuItem Header="剪切" Command="ApplicationCommands.Cut" />
+                                    <MenuItem Header="复制" Command="ApplicationCommands.Copy" />
+                                    <MenuItem Header="粘贴" Command="ApplicationCommands.Paste" />
+                                    <Separator />
+                                    <MenuItem Header="全选" Command="ApplicationCommands.SelectAll" />
+                                </ContextMenu>
+                            </avalonedit:TextEditor.ContextMenu>
+                        </avalonedit:TextEditor>
+
+                        <Border Grid.Row="1"
+                                BorderBrush="{DynamicResource BorderBrush}"
+                                BorderThickness="0,1,0,0"
+                                Background="{DynamicResource PanelBackgroundBrush}"
+                                CornerRadius="0,0,7,7"
+                                Padding="10,5,8,5">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <TextBlock x:Name="NoteCharCountText"
+                                           Text="0 字符"
+                                           VerticalAlignment="Center"
+                                           FontSize="12"
+                                           Foreground="{DynamicResource MutedTextBrush}" />
+
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <Button x:Name="WordWrapButton"
+                                            Content="自动换行"
+                                            MinHeight="24"
+                                            Padding="8,0"
+                                            Margin="0,0,6,0"
+                                            FontSize="12"
+                                            ToolTip="切换自动换行（关闭后超长文本滚动更流畅）"
+                                            Command="{Binding ToggleNoteWordWrapCommand}">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsNoteWordWrap}" Value="True">
+                                                        <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+                                                        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                                        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                    </Button>
+                                    <Button Content="反转义"
+                                            MinHeight="24"
+                                            Padding="8,0"
+                                            Margin="0,0,6,0"
+                                            FontSize="12"
+                                            ToolTip="字符串反转义：把 \n、\t 等文本转换为真实换行和制表符"
+                                            Click="UnescapeNoteButton_Click" />
+                                    <Button Content="JSON"
+                                            MinHeight="24"
+                                            Padding="8,0"
+                                            FontSize="12"
+                                            ToolTip="JSON 格式化：解析后添加换行和缩进"
+                                            Click="FormatNoteJsonButton_Click" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </Border>
 
                 <GridSplitter x:Name="NoteSplitter"
                               Grid.Row="1"
@@ -175,7 +289,11 @@
                                  DragOver="TodoListBox_DragOver"
                                  Drop="TodoListBox_Drop"
                                  ScrollViewer.VerticalScrollBarVisibility="Auto"
-                                 ScrollViewer.CanContentScroll="False">
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 ScrollViewer.CanContentScroll="True"
+                                 VirtualizingPanel.IsVirtualizing="True"
+                                 VirtualizingPanel.VirtualizationMode="Standard"
+                                 VirtualizingPanel.ScrollUnit="Pixel">
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
                                     <Border x:Name="TodoCard"
@@ -193,25 +311,9 @@
                                                 <Setter Property="Background" Value="{DynamicResource InputBackgroundBrush}" />
                                                 <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
                                                 <Setter Property="BorderThickness" Value="1" />
-                                                <Setter Property="Effect">
-                                                    <Setter.Value>
-                                                        <DropShadowEffect BlurRadius="10"
-                                                                          ShadowDepth="2"
-                                                                          Opacity="0.08"
-                                                                          Color="#FF000000" />
-                                                    </Setter.Value>
-                                                </Setter>
                                                 <Style.Triggers>
                                                     <Trigger Property="IsMouseOver" Value="True">
                                                         <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
-                                                        <Setter Property="Effect">
-                                                            <Setter.Value>
-                                                                <DropShadowEffect BlurRadius="14"
-                                                                                  ShadowDepth="3"
-                                                                                  Opacity="0.14"
-                                                                                  Color="#FF000000" />
-                                                            </Setter.Value>
-                                                        </Setter>
                                                     </Trigger>
                                                 </Style.Triggers>
                                             </Style>
@@ -283,58 +385,22 @@
                                                             CommandParameter="{Binding}" />
                                                 </Grid>
 
-                                                <Grid Grid.Row="1"
-                                                      Margin="24,10,0,0">
-                                                    <Grid.Style>
-                                                        <Style TargetType="Grid">
+                                                <ContentControl Grid.Row="1"
+                                                                Content="{Binding}"
+                                                                Focusable="False">
+                                                    <ContentControl.Style>
+                                                        <Style TargetType="ContentControl">
                                                             <Setter Property="Visibility" Value="Collapsed" />
-                                                            <Setter Property="Opacity" Value="0" />
+                                                            <Setter Property="ContentTemplate" Value="{x:Null}" />
                                                             <Style.Triggers>
                                                                 <DataTrigger Binding="{Binding IsExpanded}" Value="True">
                                                                     <Setter Property="Visibility" Value="Visible" />
-                                                                    <Setter Property="Opacity" Value="1" />
-                                                                    <DataTrigger.EnterActions>
-                                                                        <BeginStoryboard>
-                                                                            <Storyboard>
-                                                                                <DoubleAnimation Storyboard.TargetProperty="Opacity"
-                                                                                                 From="0"
-                                                                                                 To="1"
-                                                                                                 Duration="0:0:0.14" />
-                                                                            </Storyboard>
-                                                                        </BeginStoryboard>
-                                                                    </DataTrigger.EnterActions>
+                                                                    <Setter Property="ContentTemplate" Value="{StaticResource TodoExpandedDetailTemplate}" />
                                                                 </DataTrigger>
                                                             </Style.Triggers>
                                                         </Style>
-                                                    </Grid.Style>
-                                                    <Grid.RowDefinitions>
-                                                        <RowDefinition Height="Auto" />
-                                                        <RowDefinition Height="6" />
-                                                        <RowDefinition Height="Auto" MinHeight="150" />
-                                                        <RowDefinition Height="8" />
-                                                        <RowDefinition Height="Auto" />
-                                                    </Grid.RowDefinitions>
-
-                                                    <TextBox Text="{Binding Title, UpdateSourceTrigger=PropertyChanged}"
-                                                             FontWeight="SemiBold" />
-
-                                                    <TextBox Grid.Row="2"
-                                                             Text="{Binding Content, UpdateSourceTrigger=PropertyChanged}"
-                                                             AcceptsReturn="True"
-                                                             TextWrapping="Wrap"
-                                                             MinHeight="150"
-                                                             VerticalScrollBarVisibility="Auto" />
-
-                                                    <StackPanel Grid.Row="4" Orientation="Vertical">
-                                                        <TextBlock Text="{Binding CreatedAt, StringFormat=创建时间：{0:yyyy-MM-dd HH:mm}}"
-                                                                   FontSize="11"
-                                                                   Foreground="{DynamicResource MutedTextBrush}" />
-                                                        <TextBlock Text="{Binding CompletedAt, StringFormat=完成时间：{0:yyyy-MM-dd HH:mm}}"
-                                                                   FontSize="11"
-                                                                   Foreground="{DynamicResource MutedTextBrush}"
-                                                                   Visibility="{Binding IsCompleted, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                                                    </StackPanel>
-                                                </Grid>
+                                                    </ContentControl.Style>
+                                                </ContentControl>
                                             </Grid>
                                         </Grid>
                                     </Border>

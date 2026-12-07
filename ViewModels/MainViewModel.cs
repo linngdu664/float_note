@@ -45,6 +45,9 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty]
     private bool _isTodoCollapsed;
 
+    [ObservableProperty]
+    private bool _isNoteWordWrap;
+
     public MainViewModel(AppState state, AppStorage storage)
     {
         _state = state;
@@ -54,6 +57,7 @@ public sealed partial class MainViewModel : ObservableObject
         _isDarkTheme = state.IsDarkTheme;
         _isNoteCollapsed = state.IsNoteCollapsed;
         _isTodoCollapsed = state.IsTodoCollapsed && !state.IsNoteCollapsed;
+        _isNoteWordWrap = state.IsNoteWordWrap;
         _state.IsTodoCollapsed = _isTodoCollapsed;
 
         NormalizeTodos(state.Todos);
@@ -121,6 +125,46 @@ public sealed partial class MainViewModel : ObservableObject
         _state.IsTodoCollapsed = value;
         OnPropertyChanged(nameof(TodoToggleButtonText));
         ScheduleSave();
+    }
+
+    partial void OnIsNoteWordWrapChanged(bool value)
+    {
+        _state.IsNoteWordWrap = value;
+        ScheduleSave();
+    }
+
+    [RelayCommand]
+    private void ToggleNoteWordWrap()
+    {
+        IsNoteWordWrap = !IsNoteWordWrap;
+    }
+
+    public void UpdateNoteText(string value)
+    {
+        NoteText = value;
+    }
+
+    public string TransformUnescape(string value)
+    {
+        return string.IsNullOrEmpty(value) ? value : UnescapeString(value);
+    }
+
+    public string TransformFormatJson(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return value;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(value);
+            return JsonSerializer.Serialize(document.RootElement, PrettyJsonOptions);
+        }
+        catch (JsonException)
+        {
+            return value;
+        }
     }
 
     [RelayCommand]
@@ -323,9 +367,9 @@ public sealed partial class MainViewModel : ObservableObject
 
     public Task SaveNowAsync()
     {
-        _saveDelay?.Cancel();
-        _state.Todos = Todos.ToList();
-        return _storage.SaveAsync(_state);
+        CancelPendingSave();
+        var snapshot = CreateStateSnapshot();
+        return _storage.SaveAsync(snapshot);
     }
 
     private bool FilterTodo(object item)
@@ -340,8 +384,6 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void OnTodoPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        _state.Todos = Todos.ToList();
-
         if (e.PropertyName == nameof(TodoItem.IsCompleted))
         {
             VisibleTodos.Refresh();
@@ -362,21 +404,85 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void ScheduleSave()
     {
-        _saveDelay?.Cancel();
-        _saveDelay = new CancellationTokenSource();
-        var token = _saveDelay.Token;
+        CancelPendingSave();
+        var cts = new CancellationTokenSource();
+        _saveDelay = cts;
+        var token = cts.Token;
+        var snapshot = CreateStateSnapshot();
 
         _ = Task.Run(async () =>
         {
             try
             {
-                await Task.Delay(350, token);
-                await _storage.SaveAsync(_state);
+                await Task.Delay(350, token).ConfigureAwait(false);
+                if (!token.IsCancellationRequested)
+                {
+                    await _storage.SaveAsync(snapshot).ConfigureAwait(false);
+                }
             }
             catch (OperationCanceledException)
             {
             }
-        }, token);
+            finally
+            {
+                cts.Dispose();
+            }
+        });
+    }
+
+    private void CancelPendingSave()
+    {
+        var previous = Interlocked.Exchange(ref _saveDelay, null);
+        if (previous is null)
+        {
+            return;
+        }
+
+        try
+        {
+            previous.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+    }
+
+    private AppState CreateStateSnapshot()
+    {
+        _state.Todos = Todos.ToList();
+        return new AppState
+        {
+            NoteText = _state.NoteText,
+            ShowCompletedTodos = _state.ShowCompletedTodos,
+            IsDarkTheme = _state.IsDarkTheme,
+            IsNoteCollapsed = _state.IsNoteCollapsed,
+            IsTodoCollapsed = _state.IsTodoCollapsed,
+            IsNoteWordWrap = _state.IsNoteWordWrap,
+            Window = new WindowSnapshot
+            {
+                Left = _state.Window.Left,
+                Top = _state.Window.Top,
+                Width = _state.Window.Width,
+                Height = _state.Window.Height
+            },
+            FloatingBall = new FloatingBallSnapshot
+            {
+                Left = _state.FloatingBall.Left,
+                Top = _state.FloatingBall.Top
+            },
+            Todos = Todos.Select(todo => new TodoItem
+            {
+                Id = todo.Id,
+                CreatedAt = todo.CreatedAt,
+                Order = todo.Order,
+                Title = todo.Title,
+                Content = todo.Content,
+                IsCompleted = todo.IsCompleted,
+                IsExpanded = todo.IsExpanded,
+                IsCurrent = todo.IsCurrent,
+                CompletedAt = todo.CompletedAt
+            }).ToList()
+        };
     }
 
     private static void NormalizeTodos(IEnumerable<TodoItem> todos)

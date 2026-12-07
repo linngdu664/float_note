@@ -13,6 +13,7 @@ public sealed class AppStorage
 
     private readonly string _dataDirectory;
     private readonly string _statePath;
+    private readonly SemaphoreSlim _saveLock = new(1, 1);
 
     public AppStorage()
     {
@@ -38,14 +39,22 @@ public sealed class AppStorage
 
     public async Task SaveAsync(AppState state)
     {
-        Directory.CreateDirectory(_dataDirectory);
-
-        var tempPath = _statePath + ".tmp";
-        await using (var stream = File.Create(tempPath))
+        await _saveLock.WaitAsync().ConfigureAwait(false);
+        try
         {
-            await JsonSerializer.SerializeAsync(stream, state, JsonOptions);
-        }
+            Directory.CreateDirectory(_dataDirectory);
 
-        File.Move(tempPath, _statePath, overwrite: true);
+            var tempPath = _statePath + ".tmp";
+            await using (var stream = File.Create(tempPath))
+            {
+                await JsonSerializer.SerializeAsync(stream, state, JsonOptions).ConfigureAwait(false);
+            }
+
+            File.Move(tempPath, _statePath, overwrite: true);
+        }
+        finally
+        {
+            _saveLock.Release();
+        }
     }
 }

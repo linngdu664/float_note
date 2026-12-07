@@ -20,6 +20,7 @@ public static class ThemeService
             Set(resources, "InputBackgroundBrush", "#FF111417");
             Set(resources, "BorderBrush", "#FF3A443F");
             Set(resources, "ButtonBackgroundBrush", "#FF263039");
+            Set(resources, "NoteSelectionBrush", "#5570D7A9");
             return;
         }
 
@@ -32,11 +33,14 @@ public static class ThemeService
         Set(resources, "InputBackgroundBrush", "#FFFFFFFF");
         Set(resources, "BorderBrush", "#FFD8CEC0");
         Set(resources, "ButtonBackgroundBrush", "#FFFFFFFF");
+        Set(resources, "NoteSelectionBrush", "#452A7F62");
     }
 
     private static void Set(ResourceDictionary resources, string key, string color)
     {
-        resources[key] = new SolidColorBrush(
+        var brush = new SolidColorBrush(
             (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(color));
+        brush.Freeze();
+        resources[key] = brush;
     }
 }

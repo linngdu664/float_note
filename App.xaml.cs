@@ -15,6 +15,7 @@ public partial class App : System.Windows.Application
     private CurrentTodosPreviewWindow? _previewWindow;
     private MainViewModel? _viewModel;
     private bool _isShuttingDown;
+    private bool _bringBallPending;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -122,13 +123,18 @@ public partial class App : System.Windows.Application
 
     private void BringFloatingBallAboveMainWindow()
     {
-        if (_floatingBallWindow is null)
+        if (_floatingBallWindow is null || _bringBallPending)
         {
             return;
         }
 
+        _bringBallPending = true;
         Dispatcher.BeginInvoke(
-            () => _floatingBallWindow.BringAboveMainWindow(),
+            () =>
+            {
+                _bringBallPending = false;
+                _floatingBallWindow?.BringAboveMainWindow();
+            },
             DispatcherPriority.ApplicationIdle);
     }
 
@@ -145,6 +151,7 @@ public partial class App : System.Windows.Application
 
         try
         {
+            _mainWindow?.FlushPendingNoteText();
             if (_viewModel is not null)
             {
                 await _viewModel.SaveNowAsync().WaitAsync(TimeSpan.FromSeconds(2));

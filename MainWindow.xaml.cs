@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -16,10 +17,12 @@ namespace FloatNote;
 public partial class MainWindow : Window
 {
     private static readonly TimeSpan DragHoldDuration = TimeSpan.FromMilliseconds(360);
+    private static readonly TimeSpan NoteSyncDebounceDuration = TimeSpan.FromMilliseconds(350);
     private const int WmGetMinMaxInfo = 0x0024;
     private const uint MonitorDefaultToNearest = 0x00000002;
 
     private readonly MainViewModel _viewModel;
+    private readonly DispatcherTimer _noteSyncTimer;
     private HotkeyService? _hotkeyService;
     private HwndSource? _windowSource;
     private DispatcherTimer? _dragHoldTimer;
@@ -31,6 +34,10 @@ public partial class MainWindow : Window
     private GridLength _expandedTodoRowHeight = new(1.65, GridUnitType.Star);
     private bool _isTodoDragActive;
     private bool _isHidingAnimated;
+    private bool _isUpdatingNoteEditor;
+    private bool _isNoteDirty;
+    private int _lastCharCount = -1;
+    private int _lastSelectionLength = -1;
 
     public MainWindow(MainViewModel viewModel)
     {
@@ -38,11 +45,18 @@ public partial class MainWindow : Window
         _viewModel = viewModel;
         DataContext = viewModel;
 
+        _noteSyncTimer = new DispatcherTimer
+        {
+            Interval = NoteSyncDebounceDuration
+        };
+        _noteSyncTimer.Tick += (_, _) => FlushPendingNoteText();
+
         Left = viewModel.Window.Left;
         Top = viewModel.Window.Top;
         Width = Math.Max(viewModel.Window.Width, 520);
         Height = Math.Max(viewModel.Window.Height, 760);
 
+        ConfigureNoteEditor();
         _viewModel.PropertyChanged += ViewModel_PropertyChanged;
         ApplyPaneCollapsedState();
     }
@@ -81,6 +95,8 @@ public partial class MainWindow : Window
 
     public void HideAnimated()
     {
+        FlushPendingNoteText();
+
         if (!IsVisible || _isHidingAnimated)
         {
             return;
@@ -161,6 +177,9 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        FlushPendingNoteText();
+        _noteSyncTimer.Stop();
+        NoteEditor.TextArea.SelectionChanged -= NoteEditor_SelectionChanged;
         _viewModel.PropertyChanged -= ViewModel_PropertyChanged;
         _hotkeyService?.Dispose();
         _windowSource?.RemoveHook(WindowMessageHook);
@@ -270,12 +289,20 @@ public partial class MainWindow : Window
 
     private void AnimateIn()
     {
-        var fade = new DoubleAnimation(1, TimeSpan.FromMilliseconds(150))
+        var startOpacity = Opacity;
+        var startY = MainChromeTranslate.Y;
+
+        Opacity = 1;
+        MainChromeTranslate.Y = 0;
+
+        var fade = new DoubleAnimation(startOpacity, 1, TimeSpan.FromMilliseconds(150))
         {
+            FillBehavior = FillBehavior.Stop,
             EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
         };
-        var slide = new DoubleAnimation(0, TimeSpan.FromMilliseconds(180))
+        var slide = new DoubleAnimation(startY, 0, TimeSpan.FromMilliseconds(180))
         {
+            FillBehavior = FillBehavior.Stop,
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
         };
 
@@ -290,6 +317,138 @@ public partial class MainWindow : Window
         {
             ApplyPaneCollapsedState();
         }
+        else if (e.PropertyName == nameof(MainViewModel.IsDarkTheme))
+        {
+            ApplyNoteEditorTheme();
+        }
+    }
+
+    public void FlushPendingNoteText()
+    {
+        _noteSyncTimer.Stop();
+
+        if (_isNoteDirty)
+        {
+            _isNoteDirty = false;
+            _viewModel.UpdateNoteText(NoteEditor.Text);
+        }
+
+        if (Keyboard.FocusedElement is System.Windows.Controls.TextBox focusedTextBox)
+        {
+            BindingOperations.GetBindingExpression(
+                focusedTextBox,
+                System.Windows.Controls.TextBox.TextProperty)?.UpdateSource();
+        }
+    }
+
+    private void ConfigureNoteEditor()
+    {
+        NoteEditor.Options.EnableHyperlinks = false;
+        NoteEditor.Options.EnableEmailHyperlinks = false;
+        NoteEditor.Options.CutCopyWholeLine = false;
+        NoteEditor.Options.AllowScrollBelowDocument = false;
+        NoteEditor.Options.EnableTextDragDrop = true;
+        NoteEditor.Options.HighlightCurrentLine = false;
+        NoteEditor.Document.UndoStack.SizeLimit = 50;
+
+        NoteEditor.TextArea.SelectionCornerRadius = 2;
+        NoteEditor.TextArea.SelectionBorder = null;
+        NoteEditor.TextArea.SelectionForeground = null;
+        NoteEditor.TextArea.SelectionChanged += NoteEditor_SelectionChanged;
+
+        ApplyNoteEditorTheme();
+
+        _isUpdatingNoteEditor = true;
+        NoteEditor.Text = _viewModel.NoteText ?? string.Empty;
+        _isUpdatingNoteEditor = false;
+        UpdateNoteCharCount();
+    }
+
+    private void ApplyNoteEditorTheme()
+    {
+        var resources = System.Windows.Application.Current.Resources;
+        if (resources["AccentBrush"] is System.Windows.Media.Brush caretBrush)
+        {
+            NoteEditor.TextArea.Caret.CaretBrush = caretBrush;
+        }
+
+        if (resources["NoteSelectionBrush"] is System.Windows.Media.Brush selectionBrush)
+        {
+            NoteEditor.TextArea.SelectionBrush = selectionBrush;
+        }
+    }
+
+    private void NoteEditor_TextChanged(object? sender, EventArgs e)
+    {
+        if (_isUpdatingNoteEditor)
+        {
+            return;
+        }
+
+        _isNoteDirty = true;
+        UpdateNoteCharCount();
+        _noteSyncTimer.Stop();
+        _noteSyncTimer.Start();
+    }
+
+    private void NoteEditor_SelectionChanged(object? sender, EventArgs e)
+    {
+        UpdateNoteCharCount();
+    }
+
+    private void NoteEditor_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        FlushPendingNoteText();
+    }
+
+    private void UpdateNoteCharCount()
+    {
+        var totalLength = NoteEditor.Document?.TextLength ?? 0;
+        var selectionLength = NoteEditor.SelectionLength;
+        if (totalLength == _lastCharCount && selectionLength == _lastSelectionLength)
+        {
+            return;
+        }
+
+        _lastCharCount = totalLength;
+        _lastSelectionLength = selectionLength;
+        NoteCharCountText.Text = selectionLength > 0
+            ? $"已选 {selectionLength:N0} / 共 {totalLength:N0} 字符"
+            : $"{totalLength:N0} 字符";
+    }
+
+    private void UnescapeNoteButton_Click(object sender, RoutedEventArgs e)
+    {
+        TransformNoteEditorText(_viewModel.TransformUnescape);
+    }
+
+    private void FormatNoteJsonButton_Click(object sender, RoutedEventArgs e)
+    {
+        TransformNoteEditorText(_viewModel.TransformFormatJson);
+    }
+
+    private void TransformNoteEditorText(Func<string, string> transform)
+    {
+        var currentText = NoteEditor.Text;
+        if (string.IsNullOrEmpty(currentText))
+        {
+            return;
+        }
+
+        var transformed = transform(currentText);
+        if (string.Equals(currentText, transformed, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _isUpdatingNoteEditor = true;
+        NoteEditor.Document.Replace(0, NoteEditor.Document.TextLength, transformed);
+        _isUpdatingNoteEditor = false;
+
+        _isNoteDirty = false;
+        _noteSyncTimer.Stop();
+        _viewModel.UpdateNoteText(transformed);
+        UpdateNoteCharCount();
     }
 
     private void ApplyPaneCollapsedState()
